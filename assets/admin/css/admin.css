@@ -1,0 +1,21 @@
+/* Econur CRM — admin screens. Uses the WP admin palette (not the front-end tokens). */
+
+.econ-crm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0 26px; }
+.econ-crm-card { background: #fff; border: 1px solid #dcdcde; border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; text-decoration: none; }
+.econ-crm-card--link:hover { border-color: #10B981; box-shadow: 0 2px 8px rgba(6,78,59,0.08); }
+.econ-crm-card__label { color: #646970; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.econ-crm-card__value { font-size: 26px; font-weight: 600; color: #0d3027; }
+
+.econ-crm-charts { display: grid; grid-template-columns: 1fr; gap: 20px; max-width: 960px; }
+@media (min-width: 1100px) { .econ-crm-charts { grid-template-columns: 1fr 1fr; } }
+.econ-crm-chartbox { background: #fff; border: 1px solid #dcdcde; border-radius: 10px; padding: 16px 18px; }
+.econ-crm-chartbox h2 { margin-top: 0; font-size: 14px; }
+
+.econ-status { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+.econ-status--pending { background: #fef3c7; color: #92400e; }
+.econ-status--sent { background: #d1fae5; color: #065f46; }
+.econ-status--dismissed { background: #e5e7eb; color: #4b5563; }
+.econ-status--repeat { background: #d1fae5; color: #065f46; }
+
+.econ-due-overdue { color: #b91c1c; font-weight: 600; }
+.econ-due-today { color: #b45309; font-weight: 600; }
