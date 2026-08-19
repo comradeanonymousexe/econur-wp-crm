@@ -53,6 +53,7 @@ class Econur_CRM_Reminder_Repository {
 				'status'           => 'pending',
 				'whatsapp_link'    => '',
 				'created_at'       => current_time( 'mysql' ),
+				'notified_at'      => null,
 				'sent_at'          => null,
 			)
 		);
@@ -84,7 +85,23 @@ class Econur_CRM_Reminder_Repository {
 		if ( 'sent' === $status ) {
 			$data['sent_at'] = current_time( 'mysql' );
 		}
-		return $this->update( $id, $data );
+
+		$result = $this->update( $id, $data );
+
+		/**
+		 * Fires after a reminder is closed (sent or dismissed).
+		 *
+		 * Special-date reminders use this to roll themselves to next year, which
+		 * is what makes them genuinely annual rather than one-shot.
+		 *
+		 * @param int    $id     Reminder row id.
+		 * @param string $status New status.
+		 */
+		if ( in_array( $status, array( 'sent', 'dismissed' ), true ) ) {
+			do_action( 'econur_reminder_closed', (int) $id, $status );
+		}
+
+		return $result;
 	}
 
 	/**
@@ -125,9 +142,20 @@ class Econur_CRM_Reminder_Repository {
 	}
 
 	/**
+	 * Stamp the moment the integration hook fired, so it never fires twice for
+	 * the same reminder no matter how often the cron runs.
+	 *
+	 * @param int $id Row id.
+	 * @return int|false
+	 */
+	public function mark_notified( $id ) {
+		return $this->update( $id, array( 'notified_at' => current_time( 'mysql' ) ) );
+	}
+
+	/**
 	 * Flexible query.
 	 *
-	 * @param array $args status|type|due_on|due_before|phone|limit|offset.
+	 * @param array $args status|type|due_on|due_before|due_after|phone|not_notified|limit|offset.
 	 * @return array
 	 */
 	public function query( array $args = array() ) {
@@ -158,6 +186,10 @@ class Econur_CRM_Reminder_Repository {
 		if ( ! empty( $args['phone'] ) ) {
 			$where[]  = 'customer_phone = %s';
 			$params[] = $args['phone'];
+		}
+		// Rows the integration hook has not fired for yet (no parameter — a bare SQL predicate).
+		if ( ! empty( $args['not_notified'] ) ) {
+			$where[] = 'notified_at IS NULL';
 		}
 
 		$limit = isset( $args['limit'] ) ? (int) $args['limit'] : 100;

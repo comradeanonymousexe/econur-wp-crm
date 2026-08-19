@@ -49,7 +49,9 @@ class Econur_CRM_Admin_Menu {
 	}
 
 	/**
-	 * Enqueue admin styles, and Chart.js on the dashboard if the vendor file exists.
+	 * Enqueue admin styles. No JS: the dashboard is server-rendered numbers, and
+	 * the Chart.js visualisation was removed at the client's request (it required
+	 * vendoring a charting library for two bar charts).
 	 *
 	 * @param string $hook Current admin page hook.
 	 */
@@ -58,13 +60,6 @@ class Econur_CRM_Admin_Menu {
 			return;
 		}
 		wp_enqueue_style( 'econur-crm-admin', ECONUR_CRM_URL . 'assets/admin/css/admin.css', array(), ECONUR_CRM_VERSION );
-
-		$chart = ECONUR_CRM_PATH . 'assets/admin/js/chart.min.js';
-		if ( 'toplevel_page_econur-crm' === $hook && file_exists( $chart ) ) {
-			wp_enqueue_script( 'econur-crm-chart', ECONUR_CRM_URL . 'assets/admin/js/chart.min.js', array(), '4.4.0', true );
-			wp_enqueue_script( 'econur-crm-dashboard', ECONUR_CRM_URL . 'assets/admin/js/dashboard.js', array( 'econur-crm-chart' ), ECONUR_CRM_VERSION, true );
-			wp_localize_script( 'econur-crm-dashboard', 'econurCrmStats', $this->dashboard_stats() );
-		}
 	}
 
 	/**
@@ -94,7 +89,7 @@ class Econur_CRM_Admin_Menu {
 			return;
 		}
 		$action = sanitize_key( wp_unslash( $_GET['action'] ) );
-		$bucket = isset( $_GET['bucket'] ) ? sanitize_key( wp_unslash( $_GET['bucket'] ) ) : 'due_today';
+		$bucket = isset( $_GET['bucket'] ) ? sanitize_key( wp_unslash( $_GET['bucket'] ) ) : 'open';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 		if ( 'mark_sent' === $action ) {
@@ -123,8 +118,6 @@ class Econur_CRM_Admin_Menu {
 			'collectedFmt' => '',
 			'pendingFmt'   => '',
 			'repeatRate'   => 0,
-			'byProduct'    => array(),
-			'byWeight'     => array(),
 			'bestWeight'   => '—',
 		);
 		if ( ! function_exists( 'wc_get_orders' ) ) {
@@ -140,7 +133,6 @@ class Econur_CRM_Admin_Menu {
 			)
 		);
 
-		$by_product = array();
 		$by_weight  = array();
 		$phones     = array();
 
@@ -159,21 +151,16 @@ class Econur_CRM_Admin_Menu {
 			}
 
 			foreach ( $order->get_items() as $item ) {
-				$name                = $item->get_name();
-				$qty                 = $item->get_quantity();
-				$by_product[ $name ] = isset( $by_product[ $name ] ) ? $by_product[ $name ] + $qty : $qty;
-
-				foreach ( $item->get_meta_data() as $meta ) {
-					if ( isset( $meta->value ) && is_scalar( $meta->value ) && preg_match( '/(\d+)\s*g/i', (string) $meta->value, $m ) ) {
-						$w                = $m[1] . 'gm';
-						$by_weight[ $w ]  = isset( $by_weight[ $w ] ) ? $by_weight[ $w ] + $qty : $qty;
-						break;
-					}
+				// Reuse the reminder engine's detector so "best-selling size" and the
+				// reminder offsets can never disagree about what a line item weighs.
+				$w = econur_crm()->reminders->detect_weight( $item );
+				if ( '' !== $w ) {
+					$qty             = $item->get_quantity();
+					$by_weight[ $w ] = isset( $by_weight[ $w ] ) ? $by_weight[ $w ] + $qty : $qty;
 				}
 			}
 		}
 
-		arsort( $by_product );
 		arsort( $by_weight );
 
 		$repeat = 0;
@@ -184,8 +171,6 @@ class Econur_CRM_Admin_Menu {
 		}
 
 		$out['repeatRate']   = $phones ? (int) round( ( $repeat / count( $phones ) ) * 100 ) : 0;
-		$out['byProduct']    = array_slice( $by_product, 0, 6, true );
-		$out['byWeight']     = $by_weight;
 		$out['bestWeight']   = $by_weight ? (string) array_key_first( $by_weight ) : '—';
 		$out['collectedFmt'] = wp_strip_all_tags( wc_price( $out['collected'] ) );
 		$out['pendingFmt']   = wp_strip_all_tags( wc_price( $out['pending'] ) );
@@ -199,11 +184,11 @@ class Econur_CRM_Admin_Menu {
 	public function render_dashboard() {
 		$stats = $this->dashboard_stats();
 		$today = current_time( 'Y-m-d' );
+		$open      = $this->repo->count( array( 'status' => 'pending', 'due_before' => $today ) );
 		$due_today = $this->repo->count( array( 'status' => 'pending', 'due_on' => $today ) );
 		$overdue   = $this->repo->count( array( 'status' => 'pending', 'due_before' => gmdate( 'Y-m-d', strtotime( $today . ' -1 day' ) ) ) );
 		$upcoming  = $this->repo->count( array( 'status' => 'pending', 'due_after' => $today ) );
 		$sent      = $this->repo->count( array( 'status' => 'sent' ) );
-		$has_chart = file_exists( ECONUR_CRM_PATH . 'assets/admin/js/chart.min.js' );
 		?>
 		<div class="wrap econ-crm">
 			<h1><?php esc_html_e( 'Econur CRM', 'econur-crm' ); ?></h1>
@@ -218,20 +203,13 @@ class Econur_CRM_Admin_Menu {
 
 			<h2><?php esc_html_e( 'Reminders', 'econur-crm' ); ?></h2>
 			<div class="econ-crm-cards">
+				<a class="econ-crm-card econ-crm-card--link" href="<?php echo esc_url( admin_url( 'admin.php?page=econur-crm-reminders&bucket=open' ) ); ?>"><span class="econ-crm-card__label"><?php esc_html_e( 'Open (needs action)', 'econur-crm' ); ?></span><span class="econ-crm-card__value"><?php echo esc_html( $open ); ?></span></a>
 				<a class="econ-crm-card econ-crm-card--link" href="<?php echo esc_url( admin_url( 'admin.php?page=econur-crm-reminders&bucket=due_today' ) ); ?>"><span class="econ-crm-card__label"><?php esc_html_e( 'Due today', 'econur-crm' ); ?></span><span class="econ-crm-card__value"><?php echo esc_html( $due_today ); ?></span></a>
 				<a class="econ-crm-card econ-crm-card--link" href="<?php echo esc_url( admin_url( 'admin.php?page=econur-crm-reminders&bucket=overdue' ) ); ?>"><span class="econ-crm-card__label"><?php esc_html_e( 'Overdue', 'econur-crm' ); ?></span><span class="econ-crm-card__value"><?php echo esc_html( $overdue ); ?></span></a>
 				<a class="econ-crm-card econ-crm-card--link" href="<?php echo esc_url( admin_url( 'admin.php?page=econur-crm-reminders&bucket=upcoming' ) ); ?>"><span class="econ-crm-card__label"><?php esc_html_e( 'Upcoming', 'econur-crm' ); ?></span><span class="econ-crm-card__value"><?php echo esc_html( $upcoming ); ?></span></a>
 				<a class="econ-crm-card econ-crm-card--link" href="<?php echo esc_url( admin_url( 'admin.php?page=econur-crm-reminders&bucket=sent' ) ); ?>"><span class="econ-crm-card__label"><?php esc_html_e( 'Sent', 'econur-crm' ); ?></span><span class="econ-crm-card__value"><?php echo esc_html( $sent ); ?></span></a>
 			</div>
 
-			<?php if ( $has_chart ) : ?>
-				<div class="econ-crm-charts">
-					<div class="econ-crm-chartbox"><h2><?php esc_html_e( 'Orders by product', 'econur-crm' ); ?></h2><canvas id="econ-chart-product" height="220"></canvas></div>
-					<div class="econ-crm-chartbox"><h2><?php esc_html_e( 'Orders by size', 'econur-crm' ); ?></h2><canvas id="econ-chart-weight" height="220"></canvas></div>
-				</div>
-			<?php else : ?>
-				<p class="description"><?php esc_html_e( 'Optional: drop chart.min.js into econur-crm/assets/admin/js/ to enable the charts (see the README there). The numbers above work without it.', 'econur-crm' ); ?></p>
-			<?php endif; ?>
 		</div>
 		<?php
 	}
@@ -245,8 +223,9 @@ class Econur_CRM_Admin_Menu {
 	 */
 	public function render_reminders() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$bucket  = isset( $_GET['bucket'] ) ? sanitize_key( wp_unslash( $_GET['bucket'] ) ) : 'due_today';
+		$bucket  = isset( $_GET['bucket'] ) ? sanitize_key( wp_unslash( $_GET['bucket'] ) ) : 'open';
 		$buckets = array(
+			'open'      => __( 'Open', 'econur-crm' ),
 			'due_today' => __( 'Due today', 'econur-crm' ),
 			'overdue'   => __( 'Overdue', 'econur-crm' ),
 			'upcoming'  => __( 'Upcoming', 'econur-crm' ),

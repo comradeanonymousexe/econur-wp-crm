@@ -45,6 +45,7 @@ class Econur_CRM_Reminders_Table extends WP_List_Table {
 			'customer' => __( 'Customer', 'econur-crm' ),
 			'product'  => __( 'Product', 'econur-crm' ),
 			'type'     => __( 'Type', 'econur-crm' ),
+			'created'  => __( 'Created', 'econur-crm' ),
 			'due_date' => __( 'Due', 'econur-crm' ),
 			'status'   => __( 'Status', 'econur-crm' ),
 			'actions'  => __( 'Send', 'econur-crm' ),
@@ -58,7 +59,7 @@ class Econur_CRM_Reminders_Table extends WP_List_Table {
 	 */
 	private function current_bucket() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view filter.
-		return isset( $_GET['bucket'] ) ? sanitize_key( wp_unslash( $_GET['bucket'] ) ) : 'due_today';
+		return isset( $_GET['bucket'] ) ? sanitize_key( wp_unslash( $_GET['bucket'] ) ) : 'open';
 	}
 
 	/**
@@ -83,9 +84,18 @@ class Econur_CRM_Reminders_Table extends WP_List_Table {
 				$args['status'] = 'sent';
 				break;
 			case 'due_today':
-			default:
 				$args['status'] = 'pending';
 				$args['due_on'] = $today;
+				break;
+			case 'open':
+			default:
+				/*
+				 * The crew worklist: everything that has come due and has not been
+				 * closed, however long ago it landed. A reminder never falls off this
+				 * list on its own — only Mark Sent / Dismiss removes it.
+				 */
+				$args['status']     = 'pending';
+				$args['due_before'] = $today; // Inclusive of today (SQL uses <=).
 				break;
 		}
 
@@ -118,17 +128,69 @@ class Econur_CRM_Reminders_Table extends WP_List_Table {
 		return isset( $labels[ $item->reminder_type ] ) ? esc_html( $labels[ $item->reminder_type ] ) : esc_html( $item->reminder_type );
 	}
 
+	/**
+	 * When the reminder was generated, plus how long it has been waiting. Lets a
+	 * crew member tell a fresh reminder from one that has been sitting for weeks.
+	 *
+	 * @param object $item Reminder row.
+	 * @return string
+	 */
+	public function column_created( $item ) {
+		if ( empty( $item->created_at ) ) {
+			return '—';
+		}
+
+		$date = esc_html( gmdate( 'Y-m-d', strtotime( $item->created_at ) ) );
+		$age  = $this->days_between( $item->created_at, current_time( 'mysql' ) );
+
+		if ( $age < 1 ) {
+			return $date . '<br><span class="description">' . esc_html__( 'today', 'econur-crm' ) . '</span>';
+		}
+
+		return $date . '<br><span class="description">' . sprintf(
+			/* translators: %d: number of days. */
+			esc_html( _n( '%d day ago', '%d days ago', $age, 'econur-crm' ) ),
+			(int) $age
+		) . '</span>';
+	}
+
 	public function column_due_date( $item ) {
 		$today = current_time( 'Y-m-d' );
 		$class = '';
+		$note  = '';
+
 		if ( 'pending' === $item->status && $item->due_date ) {
 			if ( $item->due_date < $today ) {
 				$class = 'econ-due-overdue';
+				$late  = $this->days_between( $item->due_date, $today );
+				$note  = '<br><span class="econ-due-overdue">' . sprintf(
+					/* translators: %d: number of days a reminder is late. */
+					esc_html( _n( 'overdue by %d day', 'overdue by %d days', $late, 'econur-crm' ) ),
+					(int) $late
+				) . '</span>';
 			} elseif ( $item->due_date === $today ) {
 				$class = 'econ-due-today';
+				$note  = '<br><span class="description">' . esc_html__( 'due today', 'econur-crm' ) . '</span>';
 			}
 		}
-		return '<span class="' . esc_attr( $class ) . '">' . esc_html( $item->due_date ) . '</span>';
+
+		return '<span class="' . esc_attr( $class ) . '">' . esc_html( $item->due_date ) . '</span>' . $note;
+	}
+
+	/**
+	 * Whole days between two date/datetime strings (never negative).
+	 *
+	 * @param string $from Earlier date.
+	 * @param string $to   Later date.
+	 * @return int
+	 */
+	private function days_between( $from, $to ) {
+		$a = strtotime( (string) $from );
+		$b = strtotime( (string) $to );
+		if ( ! $a || ! $b || $b <= $a ) {
+			return 0;
+		}
+		return (int) floor( ( $b - $a ) / DAY_IN_SECONDS );
 	}
 
 	public function column_status( $item ) {

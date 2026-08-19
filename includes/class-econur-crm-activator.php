@@ -56,12 +56,14 @@ class Econur_CRM_Activator {
   status varchar(12) NOT NULL DEFAULT 'pending',
   whatsapp_link text NULL,
   created_at datetime DEFAULT NULL,
+  notified_at datetime DEFAULT NULL,
   sent_at datetime DEFAULT NULL,
   PRIMARY KEY  (id),
   KEY customer_phone (customer_phone),
   KEY due_date (due_date),
   KEY status (status),
   KEY order_id (order_id),
+  KEY status_due (status,due_date),
   KEY order_item_type (order_item_id,reminder_type)
 ) {$charset_collate};";
 

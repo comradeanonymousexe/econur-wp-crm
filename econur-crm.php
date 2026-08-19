@@ -11,7 +11,6 @@
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       econur-crm
- * Domain Path:       /languages
  * WC requires at least: 8.0
  *
  * @package Econur_CRM
@@ -25,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Constants
  * -------------------------------------------------------------------------- */
 define( 'ECONUR_CRM_VERSION', '0.1.0' );
-define( 'ECONUR_CRM_DB_VERSION', '1.0.0' );
+define( 'ECONUR_CRM_DB_VERSION', '1.1.0' );
 define( 'ECONUR_CRM_FILE', __FILE__ );
 define( 'ECONUR_CRM_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ECONUR_CRM_URL', plugin_dir_url( __FILE__ ) );

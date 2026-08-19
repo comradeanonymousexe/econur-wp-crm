@@ -32,6 +32,12 @@ final class Econur_CRM {
 	/** @var Econur_CRM_Value_Ladder */
 	public $value_ladder;
 
+	/** @var Econur_CRM_Reference_Field */
+	public $reference_field;
+
+	/** @var Econur_CRM_Checkout_Phone */
+	public $checkout_phone;
+
 	/**
 	 * @return Econur_CRM
 	 */
@@ -54,6 +60,8 @@ final class Econur_CRM {
 		require_once $dir . 'class-customers.php';
 		require_once $dir . 'class-cron.php';
 		require_once $dir . 'class-value-ladder.php';
+		require_once $dir . 'class-reference-field.php';
+		require_once $dir . 'class-checkout-phone.php';
 
 		$this->repo         = new Econur_CRM_Reminder_Repository();
 		$this->whatsapp     = new Econur_CRM_WhatsApp();
@@ -61,9 +69,14 @@ final class Econur_CRM {
 		$this->customers    = new Econur_CRM_Customers();
 		$this->value_ladder = new Econur_CRM_Value_Ladder();
 
+		$this->reference_field = new Econur_CRM_Reference_Field();
+		$this->checkout_phone  = new Econur_CRM_Checkout_Phone();
+
 		new Econur_CRM_Cron( $this->repo );
 		$this->reminders->hooks();
 		$this->value_ladder->hooks();
+		$this->reference_field->hooks();
+		$this->checkout_phone->hooks();
 
 		// Enrich the WooCommerce orders list with a "repeat customer" column.
 		add_action( 'admin_init', array( $this, 'maybe_upgrade_db' ) );
